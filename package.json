@@ -1,0 +1,33 @@
+{
+  "name": "mcp-storj",
+  "version": "1.0.0",
+  "description": "Model Context Protocol (MCP) server for Storj storage node monitoring",
+  "main": "index.js",
+  "type": "module",
+  "bin": {
+    "mcp-storj": "./index.js"
+  },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "keywords": [
+    "mcp",
+    "storj",
+    "storagenode",
+    "modelcontextprotocol",
+    "decentralized",
+    "storage"
+  ],
+  "author": "twong",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wongt/mcp-storj.git"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
