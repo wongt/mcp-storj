@@ -66,35 +66,16 @@ const server = new McpServer({
 
 server.tool(
   "list_nodes",
-  "List all Storj storage nodes with status, disk usage, bandwidth, earnings, and version",
+  "List all Storj storage nodes with status, disk usage, bandwidth, and version",
   {},
   async () => {
     const results = await fetchAllNodes("/api/sno/");
-    const summary = results.map((r) => {
-      if (r.status !== "ok") return { node: r.node, status: "unreachable", error: r.error };
+    const lines = results.map((r) => {
+      if (r.status !== "ok") return `${r.node}|UNREACHABLE|${r.error}`;
       const d = r.data;
-      return {
-        node: r.node,
-        nodeID: d.nodeID,
-        status: "online",
-        version: d.version,
-        upToDate: d.upToDate,
-        wallet: d.wallet,
-        diskSpace: {
-          used: formatBytes(d.diskSpace?.used || 0),
-          available: formatBytes(d.diskSpace?.available || 0),
-          trash: formatBytes(d.diskSpace?.trash || 0),
-          overused: d.diskSpace?.overused || 0,
-        },
-        bandwidth: {
-          used: formatBytes(d.bandwidth?.used || 0),
-        },
-        lastPinged: d.lastPinged,
-        startedAt: d.startedAt,
-        quicStatus: d.quicStatus,
-      };
+      return `${r.node}|online|v${d.version}|${d.upToDate ? 'current' : 'OUTDATED'}|disk:${formatBytes(d.diskSpace?.used||0)}/${formatBytes(d.diskSpace?.available||0)}|trash:${formatBytes(d.diskSpace?.trash||0)}|bw:${formatBytes(d.bandwidth?.used||0)}|quic:${d.quicStatus}`;
     });
-    return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }] };
+    return { content: [{ type: "text", text: lines.join("\n") }] };
   }
 );
 
@@ -162,52 +143,22 @@ server.tool(
 
 server.tool(
   "earnings_summary",
-  "Get current and previous month earnings for all nodes with payout breakdown",
+  "Get current and previous month earnings for all nodes",
   {},
   async () => {
     const results = await fetchAllNodes("/api/sno/estimated-payout");
     let totalCurrent = 0;
     let totalPrevious = 0;
-
-    const perNode = results.map((r) => {
-      if (r.status !== "ok") return { node: r.node, status: "error", error: r.error };
-      const d = r.data;
-      const current = d.currentMonth || {};
-      const previous = d.previousMonth || {};
-      totalCurrent += current.payout || 0;
-      totalPrevious += previous.payout || 0;
-
-      return {
-        node: r.node,
-        currentMonth: {
-          payout: `$${(current.payout || 0).toFixed(2)}`,
-          held: `$${(current.held || 0).toFixed(2)}`,
-          diskSpacePayout: `$${(current.diskSpacePayout || 0).toFixed(2)}`,
-          egressPayout: `$${(current.egressBandwidthPayout || 0).toFixed(2)}`,
-          repairPayout: `$${(current.egressRepairAuditPayout || 0).toFixed(2)}`,
-        },
-        previousMonth: {
-          payout: `$${(previous.payout || 0).toFixed(2)}`,
-        },
-      };
+    const lines = results.map((r) => {
+      if (r.status !== "ok") return `${r.node}|ERROR`;
+      const cur = r.data.currentMonth || {};
+      const prev = r.data.previousMonth || {};
+      totalCurrent += cur.payout || 0;
+      totalPrevious += prev.payout || 0;
+      return `${r.node}|cur:$${(cur.payout||0).toFixed(2)}(disk:$${(cur.diskSpacePayout||0).toFixed(2)},egress:$${(cur.egressBandwidthPayout||0).toFixed(2)},repair:$${(cur.egressRepairAuditPayout||0).toFixed(2)},held:$${(cur.held||0).toFixed(2)})|prev:$${(prev.payout||0).toFixed(2)}`;
     });
-
-    return {
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify(
-            {
-              totalCurrentMonth: `$${totalCurrent.toFixed(2)}`,
-              totalPreviousMonth: `$${totalPrevious.toFixed(2)}`,
-              nodes: perNode,
-            },
-            null,
-            2
-          ),
-        },
-      ],
-    };
+    lines.unshift(`TOTAL|cur:$${totalCurrent.toFixed(2)}|prev:$${totalPrevious.toFixed(2)}`);
+    return { content: [{ type: "text", text: lines.join("\n") }] };
   }
 );
 
@@ -219,46 +170,18 @@ server.tool(
   {},
   async () => {
     const results = await fetchAllNodes("/api/sno/");
-    let totalUsed = 0;
-    let totalAvail = 0;
-    let totalTrash = 0;
-
-    const perNode = results.map((r) => {
-      if (r.status !== "ok") return { node: r.node, status: "error" };
+    let totalUsed = 0, totalAvail = 0, totalTrash = 0;
+    const lines = results.map((r) => {
+      if (r.status !== "ok") return `${r.node}|ERROR`;
       const ds = r.data.diskSpace || {};
       totalUsed += ds.used || 0;
       totalAvail += ds.available || 0;
       totalTrash += ds.trash || 0;
-      return {
-        node: r.node,
-        used: formatBytes(ds.used || 0),
-        available: formatBytes(ds.available || 0),
-        trash: formatBytes(ds.trash || 0),
-        usedPercent: ds.available > 0
-          ? `${(((ds.used || 0) / ((ds.used || 0) + (ds.available || 0))) * 100).toFixed(1)}%`
-          : "N/A",
-      };
+      const pct = (ds.used||0) + (ds.available||0) > 0 ? (((ds.used||0) / ((ds.used||0) + (ds.available||0))) * 100).toFixed(1) : '0';
+      return `${r.node}|used:${formatBytes(ds.used||0)}|avail:${formatBytes(ds.available||0)}|trash:${formatBytes(ds.trash||0)}|${pct}%`;
     });
-
-    return {
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify(
-            {
-              total: {
-                used: formatBytes(totalUsed),
-                available: formatBytes(totalAvail),
-                trash: formatBytes(totalTrash),
-              },
-              nodes: perNode,
-            },
-            null,
-            2
-          ),
-        },
-      ],
-    };
+    lines.unshift(`TOTAL|used:${formatBytes(totalUsed)}|avail:${formatBytes(totalAvail)}|trash:${formatBytes(totalTrash)}`);
+    return { content: [{ type: "text", text: lines.join("\n") }] };
   }
 );
 
@@ -268,21 +191,14 @@ server.tool(
   {},
   async () => {
     const results = await fetchAllNodes("/api/sno/satellites");
-    const perNode = results.map((r) => {
-      if (r.status !== "ok") return { node: r.node, status: "error" };
+    const lines = results.map((r) => {
+      if (r.status !== "ok") return `${r.node}|ERROR`;
       const d = r.data;
-      return {
-        node: r.node,
-        egress: formatBytes(d.egressSummary || 0),
-        ingress: formatBytes(d.ingressSummary || 0),
-        totalBandwidth: formatBytes(d.bandwidthSummary || 0),
-      };
+      return `${r.node}|egress:${formatBytes(d.egressSummary||0)}|ingress:${formatBytes(d.ingressSummary||0)}|total:${formatBytes(d.bandwidthSummary||0)}`;
     });
-    return { content: [{ type: "text", text: JSON.stringify(perNode, null, 2) }] };
+    return { content: [{ type: "text", text: lines.join("\n") }] };
   }
 );
-
-// ── Health Tool ────────────────────────────────────────────────────────────────
 
 server.tool(
   "node_health",
@@ -293,54 +209,24 @@ server.tool(
       fetchAllNodes("/api/sno/"),
       fetchAllNodes("/api/sno/satellites"),
     ]);
-
-    const health = snoResults.map((r, i) => {
-      if (r.status !== "ok") return { node: r.node, status: "unreachable", error: r.error };
+    const lines = snoResults.map((r, i) => {
+      if (r.status !== "ok") return `${r.node}|UNREACHABLE`;
       const sno = r.data;
       const sat = satResults[i]?.data || {};
-
       const issues = [];
-      if (!sno.upToDate) issues.push("outdated version");
-      if (sno.quicStatus !== "OK" && sno.quicStatus !== "StatusOK")
-        issues.push(`QUIC: ${sno.quicStatus}`);
-
-      // Check audit scores
+      if (!sno.upToDate) issues.push("OUTDATED");
+      if (sno.quicStatus !== "OK" && sno.quicStatus !== "StatusOK") issues.push(`QUIC:${sno.quicStatus}`);
       const audits = sat.audits || [];
-      for (const audit of audits) {
-        if ((audit.auditScore || 1) < 0.95)
-          issues.push(`low audit score: ${audit.auditScore} on ${audit.satelliteName || "unknown"}`);
-        if ((audit.suspensionScore || 1) < 0.95)
-          issues.push(`suspension risk: ${audit.suspensionScore}`);
-        if (audit.onlineScore && audit.onlineScore < 0.95)
-          issues.push(`low uptime: ${audit.onlineScore}`);
+      for (const a of audits) {
+        if ((a.auditScore||1) < 0.95) issues.push(`audit:${a.auditScore}`);
+        if ((a.suspensionScore||1) < 0.95) issues.push(`suspend:${a.suspensionScore}`);
+        if (a.onlineScore && a.onlineScore < 0.95) issues.push(`uptime:${a.onlineScore}`);
       }
-
-      return {
-        node: r.node,
-        nodeID: sno.nodeID?.substring(0, 12) + "...",
-        version: sno.version,
-        upToDate: sno.upToDate,
-        quicStatus: sno.quicStatus,
-        lastPinged: sno.lastPinged,
-        auditCount: audits.length,
-        healthy: issues.length === 0,
-        issues: issues.length > 0 ? issues : undefined,
-      };
+      return `${r.node}|v${sno.version}|${issues.length === 0 ? 'HEALTHY' : issues.join(',')}`;
     });
-
-    const allHealthy = health.every((h) => h.healthy);
-    return {
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify(
-            { overallHealthy: allHealthy, nodes: health },
-            null,
-            2
-          ),
-        },
-      ],
-    };
+    const allOk = lines.every(l => l.includes('HEALTHY'));
+    lines.unshift(`OVERALL|${allOk ? 'ALL_HEALTHY' : 'ISSUES_FOUND'}`);
+    return { content: [{ type: "text", text: lines.join("\n") }] };
   }
 );
 
